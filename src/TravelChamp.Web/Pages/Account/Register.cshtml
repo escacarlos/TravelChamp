@@ -1,0 +1,68 @@
+@page
+@model TravelChamp.Web.Pages.Account.RegisterModel
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>TravelChamp - Register</title>
+    <link rel="stylesheet" href="/css/account.css" />
+</head>
+<body class="account-page">
+    <main class="account-container">
+        <section class="account-card" aria-labelledby="register-title">
+            <div class="account-brand">TravelChamp</div>
+            <h1 id="register-title">Create an account</h1>
+            <p class="account-subtitle">Register as a TravelChamp client.</p>
+
+            @if (!ViewData.ModelState.IsValid)
+            {
+                <div class="account-errors" role="alert">
+                    @foreach (var error in ViewData.ModelState.Values.SelectMany(value => value.Errors))
+                    {
+                        <p>@error.ErrorMessage</p>
+                    }
+                </div>
+            }
+
+            <form method="post" class="account-form">
+                @Html.AntiForgeryToken()
+
+                <div class="account-name-fields">
+                    <div class="form-field">
+                        <label for="firstName">First name</label>
+                        <input id="firstName" name="firstName" autocomplete="given-name" required />
+                    </div>
+                    <div class="form-field">
+                        <label for="lastName">Last name</label>
+                        <input id="lastName" name="lastName" autocomplete="family-name" required />
+                    </div>
+                </div>
+
+                <div class="form-field">
+                    <label for="email">Email</label>
+                    <input id="email" name="email" type="email" autocomplete="username" required />
+                </div>
+
+                <div class="form-field">
+                    <label for="password">Password</label>
+                    <input id="password" name="password" type="password" autocomplete="new-password" required />
+                </div>
+
+                <div class="form-field">
+                    <label for="confirmPassword">Confirm password</label>
+                    <input id="confirmPassword" name="confirmPassword" type="password" autocomplete="new-password" required />
+                </div>
+
+                <button type="submit" class="account-primary-button">Create account</button>
+            </form>
+
+            <p class="account-switch">
+                Already have an account?
+                <a href="/Account/Login">Login</a>
+            </p>
+        </section>
+    </main>
+</body>
+</html>

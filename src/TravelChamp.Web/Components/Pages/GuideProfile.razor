@@ -1,0 +1,88 @@
+@page "/profile/guide"
+@attribute [Authorize(Roles = "Guide")]
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using TravelChamp.Web.Data
+@using TravelChamp.Web.Domain
+@inject UserManager<ApplicationUser> UserManager
+@inject TravelChampDbContext Db
+
+<PageTitle>Guide profile</PageTitle>
+<h1>Guide profile</h1>
+<p><strong>Role:</strong> Guide</p>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @alertClass" role="status">@message</div>
+}
+
+@if (guide is null)
+{
+    <p role="status">Loading profile...</p>
+}
+else
+{
+    <EditForm Model="guide" OnValidSubmit="SaveAsync">
+        <DataAnnotationsValidator />
+        <ValidationSummary />
+
+        <div class="mb-3">
+            <label class="form-label" for="guideName">Name</label>
+            <InputText id="guideName" class="form-control" @bind-Value="guide.Name" />
+        </div>
+        <div class="mb-3">
+            <label class="form-label" for="guidePhone">Phone</label>
+            <InputText id="guidePhone" class="form-control" @bind-Value="guide.Phone" />
+        </div>
+
+        <button type="submit" class="btn btn-primary">Save profile</button>
+    </EditForm>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    private Guide? guide;
+    private string? message;
+    private string alertClass = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+        if (identityUser?.GuideId is null)
+        {
+            message = "This account is not linked to a guide profile.";
+            alertClass = "alert-danger";
+            return;
+        }
+
+        guide = await Db.Guides.SingleOrDefaultAsync(profile => profile.Id == identityUser.GuideId);
+        if (guide is null)
+        {
+            message = "The linked guide profile could not be found.";
+            alertClass = "alert-danger";
+        }
+    }
+
+    private async Task SaveAsync()
+    {
+        if (guide is null)
+        {
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(guide.Name))
+        {
+            message = "Name is required.";
+            alertClass = "alert-danger";
+            return;
+        }
+
+        await Db.SaveChangesAsync();
+        message = "Profile saved.";
+        alertClass = "alert-success";
+    }
+}

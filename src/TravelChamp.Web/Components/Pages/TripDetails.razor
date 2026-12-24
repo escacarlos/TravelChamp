@@ -1,0 +1,83 @@
+@page "/trips/{TripId:int}"
+@attribute [Authorize]
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using TravelChamp.Web.Data
+@using TravelChamp.Web.Domain
+@inject TravelChampDbContext Db
+
+<PageTitle>Trip details</PageTitle>
+
+@if (trip is null)
+{
+    <p role="status">Loading trip...</p>
+}
+else
+{
+    <h1>@trip.Destination</h1>
+    <dl>
+        <dt>Date</dt>
+        <dd>@trip.TripDate</dd>
+        <dt>Guide</dt>
+        <dd>@trip.Guide.Name</dd>
+        <dt>Bus</dt>
+        <dd>@trip.Bus.Make (@trip.Bus.SerialNumber)</dd>
+        <dt>Meal time</dt>
+        <dd>@trip.MealTime</dd>
+        <dt>Return time</dt>
+        <dd>@trip.ReturnTime</dd>
+    </dl>
+
+    @if (!string.IsNullOrWhiteSpace(trip.Notes))
+    {
+        <h2>Notes</h2>
+        <p>@trip.Notes</p>
+    }
+
+    <h2>Departures</h2>
+    @if (trip.Departures.Count == 0)
+    {
+        <p>No departures are configured.</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Time</th><th>Location</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var departure in trip.Departures.OrderBy(item => item.DepartureTime))
+                {
+                    <tr>
+                        <td>@departure.DepartureTime</td>
+                        <td>@departure.Location</td>
+                        <td>
+                            <AuthorizeView Roles="Client">
+                                <Authorized>
+                                    <a class="btn btn-sm btn-primary"
+                                       href="/reservations/create?departureId=@departure.Id">
+                                        Reserve
+                                    </a>
+                                </Authorized>
+                            </AuthorizeView>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+}
+
+@code {
+    [Parameter]
+    public int TripId { get; set; }
+
+    private Trip? trip;
+
+    protected override async Task OnParametersSetAsync()
+    {
+        trip = await Db.Trips
+            .Include(item => item.Guide)
+            .Include(item => item.Bus)
+            .Include(item => item.Departures)
+            .SingleOrDefaultAsync(item => item.Id == TripId);
+    }
+}

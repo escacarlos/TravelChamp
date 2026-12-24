@@ -1,0 +1,163 @@
+@page "/reservations/create"
+@attribute [Authorize(Roles = "Client")]
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using TravelChamp.Web.Data
+@using TravelChamp.Web.Domain
+@inject UserManager<ApplicationUser> UserManager
+@inject TravelChampDbContext Db
+@inject NavigationManager Navigation
+
+<PageTitle>Create reservation</PageTitle>
+<h1>Create reservation</h1>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @alertClass" role="status">@message</div>
+}
+
+<div class="mb-3">
+    <label class="form-label" for="departure">Trip and departure</label>
+    <select id="departure" class="form-select" @bind="departureId">
+        <option value="">Select a departure</option>
+        @foreach (var departure in departures)
+        {
+            <option value="@departure.Id">
+                @departure.Trip.TripDate - @departure.Trip.Destination -
+                @departure.DepartureTime (@departure.Location)
+            </option>
+        }
+    </select>
+</div>
+<div class="mb-3">
+    <label class="form-label" for="numberOfDays">Number of days</label>
+    <input id="numberOfDays" type="number" min="1" class="form-control" @bind="numberOfDays" />
+</div>
+<div class="mb-3">
+    <label class="form-label" for="deposit">Deposit</label>
+    <input id="deposit" type="number" step="0.01" min="0" class="form-control" @bind="deposit" />
+</div>
+<div class="mb-3">
+    <label class="form-label" for="total">Total cost</label>
+    <input id="total" type="number" step="0.01" min="0" class="form-control" @bind="totalCost" />
+</div>
+<div class="mb-3">
+    <label class="form-label" for="room">Room reference</label>
+    <input id="room" class="form-control" @bind="roomReference" />
+</div>
+
+<button type="button" class="btn btn-primary" @onclick="CreateAsync">Create reservation</button>
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    [SupplyParameterFromQuery]
+    private string? DepartureId { get; set; }
+
+    private List<Departure> departures = [];
+    private string departureId = string.Empty;
+    private int numberOfDays = 1;
+    private decimal deposit;
+    private decimal totalCost;
+    private string? roomReference;
+    private int? clientId;
+    private string? message;
+    private string alertClass = "alert-success";
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+        clientId = identityUser?.ClientId;
+        if (clientId is not null)
+        {
+            var client = await Db.Clients.FindAsync(clientId.Value);
+            if (client is null ||
+                string.IsNullOrWhiteSpace(client.FirstName) ||
+                string.IsNullOrWhiteSpace(client.LastName) ||
+                string.IsNullOrWhiteSpace(client.Phone) ||
+                string.IsNullOrWhiteSpace(client.Address) ||
+                string.IsNullOrWhiteSpace(client.City) ||
+                string.IsNullOrWhiteSpace(client.PostalCode))
+            {
+                Navigation.NavigateTo("/profile");
+                return;
+            }
+        }
+
+        departures = await Db.Departures
+            .Include(departure => departure.Trip)
+                .ThenInclude(trip => trip.Bus)
+            .Where(departure => departure.Trip.TripDate >= DateOnly.FromDateTime(DateTime.Today))
+            .OrderBy(departure => departure.Trip.TripDate)
+                .ThenBy(departure => departure.DepartureTime)
+            .ToListAsync();
+
+        departureId = DepartureId ?? string.Empty;
+    }
+
+    private async Task CreateAsync()
+    {
+        if (clientId is null)
+        {
+            message = "This account is not linked to a client profile.";
+            alertClass = "alert-danger";
+            return;
+        }
+
+        if (!int.TryParse(departureId, out var selectedDepartureId))
+        {
+            message = "Select a trip departure.";
+            alertClass = "alert-danger";
+            return;
+        }
+
+        var departure = await Db.Departures
+            .Include(item => item.Trip)
+                .ThenInclude(trip => trip.Bus)
+            .Include(item => item.Reservations)
+            .SingleOrDefaultAsync(item => item.Id == selectedDepartureId);
+
+        if (departure is null)
+        {
+            message = "The selected departure could not be found.";
+            alertClass = "alert-danger";
+            return;
+        }
+
+        if (departure.Reservations.Count >= departure.Trip.Bus.SeatCount)
+        {
+            message = "This departure is full.";
+            alertClass = "alert-danger";
+            return;
+        }
+
+        if (await Db.Reservations.AnyAsync(
+                reservation => reservation.ClientId == clientId &&
+                               reservation.DepartureId == selectedDepartureId))
+        {
+            message = "A reservation for this departure already exists.";
+            alertClass = "alert-danger";
+            return;
+        }
+
+        Db.Reservations.Add(new Reservation
+        {
+            ClientId = clientId.Value,
+            DepartureId = selectedDepartureId,
+            NumberOfDays = numberOfDays,
+            DepositAmount = deposit,
+            TotalCost = totalCost,
+            RoomReference = string.IsNullOrWhiteSpace(roomReference)
+                ? null
+                : roomReference.Trim(),
+            Status = ReservationStatus.Pending
+        });
+        await Db.SaveChangesAsync();
+
+        message = "Reservation created.";
+        alertClass = "alert-success";
+    }
+}

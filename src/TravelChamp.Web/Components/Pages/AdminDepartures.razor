@@ -1,0 +1,147 @@
+@page "/admin/departures"
+@attribute [Authorize(Roles = "Administrator")]
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using TravelChamp.Web.Data
+@using TravelChamp.Web.Domain
+@inject TravelChampDbContext Db
+
+<PageTitle>Departure management</PageTitle>
+<h1>Departure management</h1>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert alert-info" role="status">@message</div>
+}
+
+<div class="row g-3 mb-4">
+    <div class="col-md-5">
+        <label class="form-label" for="trip">Trip</label>
+        <select id="trip" class="form-select" @bind="selectedTripId" @bind:after="LoadDeparturesAsync">
+            <option value="">Select trip</option>
+            @foreach (var trip in trips)
+            {
+                <option value="@trip.Id">@trip.TripDate - @trip.Destination</option>
+            }
+        </select>
+    </div>
+</div>
+
+<h2>Add departure</h2>
+<div class="row g-2 mb-4">
+    <div class="col-md-3">
+        <label class="form-label" for="time">Time</label>
+        <input id="time" class="form-control" @bind="newTime" placeholder="07:00" />
+    </div>
+    <div class="col-md-5">
+        <label class="form-label" for="location">Location</label>
+        <input id="location" class="form-control" @bind="newLocation" />
+    </div>
+    <div class="col-md-2 align-self-end">
+        <button type="button" class="btn btn-primary" @onclick="AddAsync">Add</button>
+    </div>
+</div>
+
+@if (departures is not null)
+{
+    <table class="table">
+        <thead><tr><th>Time</th><th>Location</th><th>Reservations</th><th>Actions</th></tr></thead>
+        <tbody>
+            @foreach (var departure in departures)
+            {
+                <tr>
+                    <td><input class="form-control" @bind="departure.DepartureTime" /></td>
+                    <td><input class="form-control" @bind="departure.Location" /></td>
+                    <td>@departure.Reservations.Count</td>
+                    <td>
+                        <button type="button" class="btn btn-sm btn-primary me-1"
+                                @onclick="() => SaveAsync(departure)">Save</button>
+                        <button type="button" class="btn btn-sm btn-outline-danger"
+                                @onclick="() => DeleteAsync(departure)">Delete</button>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<Trip> trips = [];
+    private List<Departure>? departures;
+    private string selectedTripId = string.Empty;
+    private string newTime = string.Empty;
+    private string newLocation = string.Empty;
+    private string? message;
+
+    protected override async Task OnInitializedAsync()
+    {
+        trips = await Db.Trips.OrderBy(trip => trip.TripDate).ToListAsync();
+    }
+
+    private async Task LoadDeparturesAsync()
+    {
+        if (!int.TryParse(selectedTripId, out var tripId))
+        {
+            departures = null;
+            return;
+        }
+
+        departures = await Db.Departures
+            .Include(departure => departure.Reservations)
+            .Where(departure => departure.TripId == tripId)
+            .OrderBy(departure => departure.DepartureTime)
+            .ToListAsync();
+    }
+
+    private async Task AddAsync()
+    {
+        if (!int.TryParse(selectedTripId, out var tripId) ||
+            !TimeOnly.TryParse(newTime, out var time))
+        {
+            message = "Select a trip and enter a valid time.";
+            return;
+        }
+
+        if (await Db.Departures.AnyAsync(
+                departure => departure.TripId == tripId &&
+                             departure.DepartureTime == time))
+        {
+            message = "That departure time already exists for this trip.";
+            return;
+        }
+
+        Db.Departures.Add(new Departure
+        {
+            TripId = tripId,
+            DepartureTime = time,
+            Location = string.IsNullOrWhiteSpace(newLocation)
+                ? null
+                : newLocation.Trim()
+        });
+        await Db.SaveChangesAsync();
+        newTime = string.Empty;
+        newLocation = string.Empty;
+        message = "Departure added.";
+        await LoadDeparturesAsync();
+    }
+
+    private async Task SaveAsync(Departure departure)
+    {
+        await Db.SaveChangesAsync();
+        message = "Departure saved.";
+    }
+
+    private async Task DeleteAsync(Departure departure)
+    {
+        if (departure.Reservations.Count > 0)
+        {
+            message = "A departure with reservations cannot be deleted.";
+            return;
+        }
+
+        Db.Departures.Remove(departure);
+        await Db.SaveChangesAsync();
+        message = "Departure deleted.";
+        await LoadDeparturesAsync();
+    }
+}

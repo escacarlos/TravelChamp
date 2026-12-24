@@ -1,0 +1,69 @@
+@page "/reservations/my"
+@attribute [Authorize(Roles = "Client")]
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using TravelChamp.Web.Data
+@inject UserManager<ApplicationUser> UserManager
+@inject TravelChampDbContext Db
+
+<PageTitle>My reservations</PageTitle>
+<h1>My reservations</h1>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <p role="status">@message</p>
+}
+else if (reservations is null)
+{
+    <p role="status">Loading reservations...</p>
+}
+else if (reservations.Count == 0)
+{
+    <p>No reservations found for the linked client profile.</p>
+}
+else
+{
+    <table class="table">
+        <thead>
+            <tr><th>Trip</th><th>Date</th><th>Departure</th><th>Status</th><th>Total</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var reservation in reservations)
+            {
+                <tr>
+                    <td>@reservation.Departure.Trip.Destination</td>
+                    <td>@reservation.Departure.Trip.TripDate</td>
+                    <td>@reservation.Departure.DepartureTime</td>
+                    <td>@reservation.Status</td>
+                    <td>@reservation.TotalCost</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<TravelChamp.Web.Domain.Reservation>? reservations;
+    private string? message;
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+        if (identityUser?.ClientId is null)
+        {
+            message = "This account is not linked to a client profile.";
+            return;
+        }
+
+        reservations = await Db.Reservations
+            .Include(reservation => reservation.Departure)
+                .ThenInclude(departure => departure.Trip)
+            .Where(reservation => reservation.ClientId == identityUser.ClientId)
+            .OrderByDescending(reservation => reservation.Departure.Trip.TripDate)
+            .ToListAsync();
+    }
+}

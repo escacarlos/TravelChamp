@@ -1,0 +1,7 @@
+.env
+TP3/
+tp3.sql
+compte.txt
+**/bin/
+**/obj/
+DEVELOPMENT_LOG.md

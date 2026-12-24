@@ -1,0 +1,280 @@
+@page "/admin"
+@attribute [Authorize(Roles = "Administrator")]
+@rendermode InteractiveServer
+@using Microsoft.EntityFrameworkCore
+@using TravelChamp.Web.Data
+@using TravelChamp.Web.Domain
+@using TravelChamp.Web.Services
+@inject TravelChampDbContext Db
+@inject TripArchiveService ArchiveService
+
+<PageTitle>Administrator management</PageTitle>
+<h1>Administrator management</h1>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <p role="status">@message</p>
+}
+
+<section>
+    <h2>Create trip</h2>
+    <div class="row g-2">
+        <div class="col-md-3">
+            <label class="form-label" for="tripDate">Date</label>
+            <input id="tripDate" class="form-control" @bind="newTripDate" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="destination">Destination</label>
+            <input id="destination" class="form-control" @bind="newDestination" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="guide">Guide</label>
+            <select id="guide" class="form-select" @bind="newGuideId">
+                <option value="">Select guide</option>
+                @foreach (var guide in guides)
+                {
+                    <option value="@guide.Id">@guide.Name</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="bus">Bus</label>
+            <select id="bus" class="form-select" @bind="newBusId">
+                <option value="">Select bus</option>
+                @foreach (var bus in buses)
+                {
+                    <option value="@bus.Id">@bus.SerialNumber (@bus.Make)</option>
+                }
+            </select>
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="mealTime">Meal time</label>
+            <input id="mealTime" class="form-control" @bind="newMealTime" placeholder="12:00" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="returnTime">Return time</label>
+            <input id="returnTime" class="form-control" @bind="newReturnTime" placeholder="22:00" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="departureTime">Departure time</label>
+            <input id="departureTime" class="form-control" @bind="newDepartureTime" placeholder="07:00" />
+        </div>
+        <div class="col-md-3">
+            <label class="form-label" for="departureLocation">Departure location</label>
+            <input id="departureLocation" class="form-control" @bind="newDepartureLocation" />
+        </div>
+        <div class="col-12">
+            <button type="button" class="btn btn-primary" @onclick="CreateTripAsync">Create trip</button>
+        </div>
+    </div>
+</section>
+
+<section>
+    <h2>Trips</h2>
+    @if (trips is null)
+    {
+        <p role="status">Loading trips...</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Date</th><th>Destination</th><th>Guide</th><th>Actions</th></tr></thead>
+            <tbody>
+                @foreach (var trip in trips)
+                {
+                    <tr>
+                        <td>@trip.TripDate</td>
+                        <td>@trip.Destination</td>
+                        <td>@trip.Guide.Name</td>
+                        <td>
+                            <button type="button" class="btn btn-sm btn-outline-danger"
+                                    @onclick="() => DeleteTripAsync(trip)">
+                                Delete if unused
+                            </button>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+<section>
+    <h2>Reservations</h2>
+    @if (reservations is null)
+    {
+        <p role="status">Loading reservations...</p>
+    }
+    else
+    {
+        <table class="table">
+            <thead><tr><th>Client</th><th>Trip</th><th>Date</th><th>Status</th></tr></thead>
+            <tbody>
+                @foreach (var reservation in reservations)
+                {
+                    <tr>
+                        <td>@reservation.Client.FirstName @reservation.Client.LastName</td>
+                        <td>@reservation.Departure.Trip.Destination</td>
+                        <td>@reservation.Departure.Trip.TripDate</td>
+                        <td>
+                            <select class="form-select"
+                                    value="@reservation.Status"
+                                    @onchange="args => UpdateStatusAsync(reservation, args.Value?.ToString())">
+                                @foreach (var status in Enum.GetValues<ReservationStatus>())
+                                {
+                                    <option value="@status">@status</option>
+                                }
+                            </select>
+                        </td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    }
+</section>
+
+<section>
+    <h2>Archive trips</h2>
+    <label for="cutoff">Archive trips before</label>
+    <input id="cutoff" type="text" class="form-control" @bind="cutoffText" />
+    <button type="button" class="btn btn-warning mt-2" @onclick="ArchiveAsync">
+        Archive
+    </button>
+</section>
+
+@code {
+    private List<Trip>? trips;
+    private List<Reservation>? reservations;
+    private List<Guide> guides = [];
+    private List<Bus> buses = [];
+    private string? cutoffText;
+    private string? message;
+    private string newTripDate = string.Empty;
+    private string newDestination = string.Empty;
+    private string newGuideId = string.Empty;
+    private string newBusId = string.Empty;
+    private string newMealTime = string.Empty;
+    private string newReturnTime = string.Empty;
+    private string newDepartureTime = string.Empty;
+    private string newDepartureLocation = string.Empty;
+
+    protected override async Task OnInitializedAsync()
+    {
+        cutoffText = DateOnly.FromDateTime(DateTime.Today.AddMonths(-19)).ToString("yyyy-MM-dd");
+        guides = await Db.Guides.OrderBy(guide => guide.Name).ToListAsync();
+        buses = await Db.Buses.OrderBy(bus => bus.SerialNumber).ToListAsync();
+        await ReloadAsync();
+    }
+
+    private async Task CreateTripAsync()
+    {
+        if (!DateOnly.TryParse(newTripDate, out var tripDate) ||
+            !int.TryParse(newGuideId, out var guideId) ||
+            !int.TryParse(newBusId, out var busId) ||
+            !TimeOnly.TryParse(newDepartureTime, out var departureTime) ||
+            string.IsNullOrWhiteSpace(newDestination))
+        {
+            message = "Enter a valid date, destination, guide, bus, and departure time.";
+            return;
+        }
+
+        TimeOnly? mealTime = TimeOnly.TryParse(newMealTime, out var parsedMeal) ? parsedMeal : null;
+        TimeOnly? returnTime = TimeOnly.TryParse(newReturnTime, out var parsedReturn) ? parsedReturn : null;
+
+        var trip = new Trip
+        {
+            TripDate = tripDate,
+            Destination = newDestination.Trim(),
+            GuideId = guideId,
+            BusId = busId,
+            MealTime = mealTime,
+            ReturnTime = returnTime
+        };
+        Db.Trips.Add(trip);
+        await Db.SaveChangesAsync();
+
+        Db.Departures.Add(new Departure
+        {
+            TripId = trip.Id,
+            DepartureTime = departureTime,
+            Location = string.IsNullOrWhiteSpace(newDepartureLocation)
+                ? null
+                : newDepartureLocation.Trim()
+        });
+        await Db.SaveChangesAsync();
+
+        newTripDate = string.Empty;
+        newDestination = string.Empty;
+        newGuideId = string.Empty;
+        newBusId = string.Empty;
+        newMealTime = string.Empty;
+        newReturnTime = string.Empty;
+        newDepartureTime = string.Empty;
+        newDepartureLocation = string.Empty;
+        message = "Trip created.";
+        await ReloadAsync();
+    }
+
+    private async Task ReloadAsync()
+    {
+        trips = await Db.Trips
+            .Include(trip => trip.Guide)
+            .Include(trip => trip.Departures)
+                .ThenInclude(departure => departure.Reservations)
+            .OrderBy(trip => trip.TripDate)
+            .ToListAsync();
+
+        reservations = await Db.Reservations
+            .Include(reservation => reservation.Client)
+            .Include(reservation => reservation.Departure)
+                .ThenInclude(departure => departure.Trip)
+            .OrderBy(reservation => reservation.Departure.Trip.TripDate)
+            .ToListAsync();
+    }
+
+    private async Task UpdateStatusAsync(Reservation reservation, string? statusText)
+    {
+        if (!Enum.TryParse<ReservationStatus>(statusText, out var status))
+        {
+            return;
+        }
+
+        reservation.Status = status;
+        await Db.SaveChangesAsync();
+        message = "Reservation status updated.";
+    }
+
+    private async Task DeleteTripAsync(Trip trip)
+    {
+        if (trip.Departures.SelectMany(departure => departure.Reservations).Any())
+        {
+            message = "Trips with reservations cannot be deleted.";
+            return;
+        }
+
+        Db.Trips.Remove(trip);
+        await Db.SaveChangesAsync();
+        message = "Trip deleted.";
+        await ReloadAsync();
+    }
+
+    private async Task ArchiveAsync()
+    {
+        if (!DateOnly.TryParse(cutoffText, out var cutoff))
+        {
+            message = "Enter a valid cutoff date.";
+            return;
+        }
+
+        try
+        {
+            var count = await ArchiveService.ArchiveTripsBeforeAsync(cutoff);
+            message = $"Archived {count} trip(s).";
+            await ReloadAsync();
+        }
+        catch (Exception exception)
+        {
+            message = exception.Message;
+        }
+    }
+}

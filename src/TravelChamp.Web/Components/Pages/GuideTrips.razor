@@ -1,0 +1,64 @@
+@page "/trips/my"
+@attribute [Authorize(Roles = "Guide")]
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using Microsoft.EntityFrameworkCore
+@using TravelChamp.Web.Data
+@inject UserManager<ApplicationUser> UserManager
+@inject TravelChampDbContext Db
+
+<PageTitle>My trips</PageTitle>
+<h1>My trips</h1>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <p role="status">@message</p>
+}
+else if (trips is null)
+{
+    <p role="status">Loading trips...</p>
+}
+else if (trips.Count == 0)
+{
+    <p>No trips are assigned to the linked guide profile.</p>
+}
+else
+{
+    <table class="table">
+        <thead><tr><th>Date</th><th>Destination</th><th>Meal</th><th>Return</th></tr></thead>
+        <tbody>
+            @foreach (var trip in trips)
+            {
+                <tr>
+                    <td>@trip.TripDate</td>
+                    <td>@trip.Destination</td>
+                    <td>@trip.MealTime</td>
+                    <td>@trip.ReturnTime</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private List<TravelChamp.Web.Domain.Trip>? trips;
+    private string? message;
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        var identityUser = await UserManager.GetUserAsync(authState.User);
+        if (identityUser?.GuideId is null)
+        {
+            message = "This account is not linked to a guide profile.";
+            return;
+        }
+
+        trips = await Db.Trips
+            .Where(trip => trip.GuideId == identityUser.GuideId)
+            .OrderByDescending(trip => trip.TripDate)
+            .ToListAsync();
+    }
+}

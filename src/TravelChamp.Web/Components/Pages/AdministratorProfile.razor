@@ -1,0 +1,42 @@
+@page "/profile/admin"
+@attribute [Authorize(Roles = "Administrator")]
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using TravelChamp.Web.Data
+@inject UserManager<ApplicationUser> UserManager
+
+<PageTitle>Administrator profile</PageTitle>
+<h1>Administrator profile</h1>
+<p><strong>Role:</strong> Administrator</p>
+
+@if (identityUser is null)
+{
+    <p role="status">Loading account...</p>
+}
+else
+{
+    <dl>
+        <dt>Email</dt>
+        <dd>@identityUser.Email</dd>
+        <dt>User name</dt>
+        <dd>@identityUser.UserName</dd>
+    </dl>
+
+    <p>
+        Administrator access is assigned through ASP.NET Identity roles.
+        A separate guide profile is only needed when this administrator also serves as a guide.
+    </p>
+}
+
+@code {
+    [CascadingParameter]
+    private Task<AuthenticationState> AuthenticationStateTask { get; set; } = default!;
+
+    private ApplicationUser? identityUser;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var authState = await AuthenticationStateTask;
+        identityUser = await UserManager.GetUserAsync(authState.User);
+    }
+}

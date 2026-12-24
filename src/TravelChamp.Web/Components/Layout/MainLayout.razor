@@ -1,0 +1,56 @@
+﻿@inherits LayoutComponentBase
+
+<div class="page">
+    <div class="sidebar">
+        <NavMenu />
+    </div>
+
+    <main>
+        <div class="top-row px-4">
+            <button type="button" class="about-button" @onclick="ShowAbout">About</button>
+        </div>
+
+        <article class="content px-4">
+            @Body
+        </article>
+    </main>
+</div>
+
+@if (showAbout)
+{
+    <div class="about-backdrop" role="presentation" @onclick="CloseAbout">
+        <section class="about-modal"
+                 role="dialog"
+                 aria-modal="true"
+                 aria-labelledby="about-title"
+                 @onclick:stopPropagation>
+            <button type="button"
+                    class="about-close"
+                    aria-label="Close"
+                    @onclick="CloseAbout">×</button>
+            <h2 id="about-title">TravelChamp</h2>
+            <p>All rights reserved.</p>
+            <p>Made by Carlos Escalante 2026</p>
+        </section>
+    </div>
+}
+
+<div id="blazor-error-ui" data-nosnippet>
+    An unhandled error has occurred.
+    <a href="." class="reload">Reload</a>
+    <span class="dismiss">🗙</span>
+</div>
+
+@code {
+    private bool showAbout;
+
+    private void ShowAbout()
+    {
+        showAbout = true;
+    }
+
+    private void CloseAbout()
+    {
+        showAbout = false;
+    }
+}

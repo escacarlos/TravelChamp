@@ -1,0 +1,215 @@
+@page "/admin/accounts"
+@attribute [Authorize(Roles = "Administrator")]
+@rendermode InteractiveServer
+@using Microsoft.AspNetCore.Identity
+@using TravelChamp.Web.Data
+@using TravelChamp.Web.Domain
+@inject UserManager<ApplicationUser> UserManager
+@inject RoleManager<IdentityRole> RoleManager
+@inject TravelChampDbContext Db
+
+<PageTitle>Account provisioning</PageTitle>
+<h1>Account provisioning</h1>
+
+@if (!string.IsNullOrEmpty(message))
+{
+    <div class="alert @alertClass" role="status">@message</div>
+}
+
+<section class="mb-5">
+    <h2>Create guide account</h2>
+    <div class="row g-3">
+        <div class="col-md-4">
+            <label class="form-label" for="guideName">Guide name</label>
+            <input id="guideName" class="form-control" @bind="guideName" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="guidePhone">Phone</label>
+            <input id="guidePhone" class="form-control" @bind="guidePhone" />
+        </div>
+        <div class="col-md-4">
+            <label class="form-label" for="guideEmail">Email/login</label>
+            <input id="guideEmail" type="email" class="form-control" @bind="guideEmail" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="guidePassword">Temporary password</label>
+            <input id="guidePassword" type="password" class="form-control" @bind="guidePassword" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="guideConfirmPassword">Confirm password</label>
+            <input id="guideConfirmPassword" type="password" class="form-control" @bind="guideConfirmPassword" />
+        </div>
+        <div class="col-12">
+            <button type="button" class="btn btn-primary" @onclick="CreateGuideAsync">
+                Create guide
+            </button>
+        </div>
+    </div>
+</section>
+
+<section>
+    <h2>Create administrator account</h2>
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="form-label" for="adminEmail">Email/login</label>
+            <input id="adminEmail" type="email" class="form-control" @bind="adminEmail" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="adminPassword">Temporary password</label>
+            <input id="adminPassword" type="password" class="form-control" @bind="adminPassword" />
+        </div>
+        <div class="col-md-6">
+            <label class="form-label" for="adminConfirmPassword">Confirm password</label>
+            <input id="adminConfirmPassword" type="password" class="form-control" @bind="adminConfirmPassword" />
+        </div>
+        <div class="col-12">
+            <button type="button" class="btn btn-danger" @onclick="CreateAdministratorAsync">
+                Create administrator
+            </button>
+        </div>
+    </div>
+</section>
+
+@code {
+    private string guideName = string.Empty;
+    private string guidePhone = string.Empty;
+    private string guideEmail = string.Empty;
+    private string guidePassword = string.Empty;
+    private string guideConfirmPassword = string.Empty;
+    private string adminEmail = string.Empty;
+    private string adminPassword = string.Empty;
+    private string adminConfirmPassword = string.Empty;
+    private string? message;
+    private string alertClass = "alert-success";
+
+    private async Task CreateGuideAsync()
+    {
+        if (guidePassword != guideConfirmPassword)
+        {
+            SetError("Guide passwords do not match.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(guideName) ||
+            string.IsNullOrWhiteSpace(guideEmail) ||
+            string.IsNullOrWhiteSpace(guidePassword))
+        {
+            SetError("Guide name, email, and password are required.");
+            return;
+        }
+
+        await EnsureRoleAsync("Guide");
+
+        await using var transaction = await Db.Database.BeginTransactionAsync();
+        var guide = new Guide
+        {
+            Name = guideName.Trim(),
+            Phone = string.IsNullOrWhiteSpace(guidePhone) ? null : guidePhone.Trim()
+        };
+        Db.Guides.Add(guide);
+        await Db.SaveChangesAsync();
+
+        var user = new ApplicationUser
+        {
+            UserName = guideEmail.Trim(),
+            Email = guideEmail.Trim(),
+            EmailConfirmed = true,
+            GuideId = guide.Id
+        };
+        var createResult = await UserManager.CreateAsync(user, guidePassword);
+        if (!createResult.Succeeded)
+        {
+            await transaction.RollbackAsync();
+            SetError(string.Join(" ", createResult.Errors.Select(error => error.Description)));
+            return;
+        }
+
+        var roleResult = await UserManager.AddToRoleAsync(user, "Guide");
+        if (!roleResult.Succeeded)
+        {
+            await transaction.RollbackAsync();
+            SetError(string.Join(" ", roleResult.Errors.Select(error => error.Description)));
+            return;
+        }
+
+        await transaction.CommitAsync();
+        ClearGuideForm();
+        SetSuccess("Guide account and profile created.");
+    }
+
+    private async Task CreateAdministratorAsync()
+    {
+        if (adminPassword != adminConfirmPassword)
+        {
+            SetError("Administrator passwords do not match.");
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(adminEmail) ||
+            string.IsNullOrWhiteSpace(adminPassword))
+        {
+            SetError("Administrator email and password are required.");
+            return;
+        }
+
+        await EnsureRoleAsync("Administrator");
+        var user = new ApplicationUser
+        {
+            UserName = adminEmail.Trim(),
+            Email = adminEmail.Trim(),
+            EmailConfirmed = true
+        };
+        var createResult = await UserManager.CreateAsync(user, adminPassword);
+        if (!createResult.Succeeded)
+        {
+            SetError(string.Join(" ", createResult.Errors.Select(error => error.Description)));
+            return;
+        }
+
+        var roleResult = await UserManager.AddToRoleAsync(user, "Administrator");
+        if (!roleResult.Succeeded)
+        {
+            SetError(string.Join(" ", roleResult.Errors.Select(error => error.Description)));
+            return;
+        }
+
+        adminEmail = string.Empty;
+        adminPassword = string.Empty;
+        adminConfirmPassword = string.Empty;
+        SetSuccess("Administrator account created.");
+    }
+
+    private async Task EnsureRoleAsync(string roleName)
+    {
+        if (!await RoleManager.RoleExistsAsync(roleName))
+        {
+            var result = await RoleManager.CreateAsync(new IdentityRole(roleName));
+            if (!result.Succeeded)
+            {
+                throw new InvalidOperationException(
+                    string.Join(" ", result.Errors.Select(error => error.Description)));
+            }
+        }
+    }
+
+    private void ClearGuideForm()
+    {
+        guideName = string.Empty;
+        guidePhone = string.Empty;
+        guideEmail = string.Empty;
+        guidePassword = string.Empty;
+        guideConfirmPassword = string.Empty;
+    }
+
+    private void SetError(string text)
+    {
+        message = text;
+        alertClass = "alert-danger";
+    }
+
+    private void SetSuccess(string text)
+    {
+        message = text;
+        alertClass = "alert-success";
+    }
+}
